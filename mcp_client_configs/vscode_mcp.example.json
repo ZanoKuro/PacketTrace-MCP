@@ -1,0 +1,15 @@
+{
+  "servers": {
+    "packettrace-mcp": {
+      "type": "stdio",
+      "command": "uv",
+      "args": ["run", "packettrace-mcp"],
+      "env": {
+        "PACKETTRACE_EVIDENCE_DIR": "${workspaceFolder}/evidence",
+        "PACKETTRACE_QUARANTINE_DIR": "${workspaceFolder}/quarantine",
+        "PACKETTRACE_AUDIT_LOG": "${workspaceFolder}/audit_log.jsonl",
+        "PACKETTRACE_REDACT_DEFAULT": "true"
+      }
+    }
+  }
+}

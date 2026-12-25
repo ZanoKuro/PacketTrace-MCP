@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "packettrace-mcp": {
+      "command": "packettrace-mcp",
+      "args": [],
+      "env": {
+        "PACKETTRACE_EVIDENCE_DIR": "/absolute/path/to/packettrace-mcp/evidence",
+        "PACKETTRACE_QUARANTINE_DIR": "/absolute/path/to/packettrace-mcp/quarantine",
+        "PACKETTRACE_AUDIT_LOG": "/absolute/path/to/packettrace-mcp/audit_log.jsonl",
+        "PACKETTRACE_REDACT_DEFAULT": "true"
+      }
+    }
+  }
+}
