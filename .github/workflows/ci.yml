@@ -2,8 +2,11 @@ name: CI
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, dev, develop]
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -14,17 +17,24 @@ jobs:
       - name: Install tshark
         run: |
           sudo apt-get update
-          sudo apt-get install -y tshark
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tshark
+          tshark --version
+          capinfos --version
 
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
+
+      - name: Verify CLI entrypoint
+        run: packettrace-mcp --help
 
       - name: Generate synthetic PCAP fixtures
         run: python tests/fixtures/generate_pcaps.py --out evidence/

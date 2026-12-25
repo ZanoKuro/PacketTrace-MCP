@@ -11,7 +11,9 @@ ENV DEBIAN_FRONTEND=noninteractive \
 RUN apt-get update \
     && apt-get install -y --no-install-recommends tshark \
     && rm -rf /var/lib/apt/lists/* \
-    && if [ -f /usr/bin/dumpcap ]; then chmod 0000 /usr/bin/dumpcap; fi
+    && if [ -f /usr/bin/dumpcap ]; then chmod 0000 /usr/bin/dumpcap; fi \
+    && tshark --version >/dev/null \
+    && capinfos --version >/dev/null
 
 RUN useradd --create-home --shell /usr/sbin/nologin forensic
 
@@ -31,5 +33,8 @@ RUN pip install --no-cache-dir . \
     && chmod 0700 /app/quarantine /app/audit /tmp/wireshark-empty
 
 USER forensic
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+    CMD ["packettrace-mcp", "--help"]
 
 ENTRYPOINT ["packettrace-mcp"]
