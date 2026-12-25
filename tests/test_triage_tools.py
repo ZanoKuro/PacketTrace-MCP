@@ -66,7 +66,11 @@ def test_pcap_overview_on_attack_scan_http(triage_env: tuple[Settings, Path]) ->
     assert data["last_packet_utc"].endswith("Z")
 
     proto_map = {p["protocol"]: p for p in data["protocols"]}
-    assert proto_map["frame"]["frames"] == 52
+    # Wireshark 4.6+ emits a root "frame" entry; Wireshark 4.4 and earlier start at "eth".
+    if "frame" in proto_map:
+        assert proto_map["frame"]["frames"] == 52
+    assert proto_map["eth"]["frames"] == 52
+    assert proto_map["ip"]["frames"] == 52
     assert proto_map["tcp"]["frames"] == 52
     assert proto_map["http"]["frames"] == 26
 

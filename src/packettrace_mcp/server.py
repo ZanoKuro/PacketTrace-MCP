@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import time
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
+from packettrace_mcp import __version__
 from packettrace_mcp.config import get_settings
 from packettrace_mcp.models import EvidenceFileInfo, error_response, ok_response
 from packettrace_mcp.security.audit import (
@@ -324,8 +327,22 @@ def smtp_phishing_playbook(filename: str) -> str:
     )
 
 
-def main() -> None:
-    """Run the MCP server over stdio."""
+def _build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="packettrace-mcp",
+        description="Forensic-grade MCP Server for deterministic .pcap/.pcapng DFIR analysis.",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    """Parse CLI arguments and run the MCP server over stdio."""
+    _build_arg_parser().parse_args(argv)
     mcp.run()
 
 

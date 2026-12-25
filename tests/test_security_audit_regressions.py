@@ -669,4 +669,38 @@ def test_dockerfile_security_hardening_invariants() -> None:
     assert "chmod -R a-w /app/src" in content
     assert "chmod 0700 /app/quarantine /app/audit" in content
     assert "chmod 0000 /usr/bin/dumpcap" in content
+    assert "apt-get install -y --no-install-recommends tshark" in content
     assert "USER forensic" in content
+    assert "HEALTHCHECK" in content
+    assert '["packettrace-mcp", "--help"]' in content
+
+
+def test_ci_workflow_runs_required_verification_steps() -> None:
+    ci_file = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci.yml"
+    content = ci_file.read_text(encoding="utf-8")
+
+    assert "DEBIAN_FRONTEND=noninteractive" in content
+    assert "tshark" in content
+    assert "generate_pcaps.py" in content
+    assert "ruff check src tests" in content
+    assert "mypy src" in content
+    assert "pytest -v" in content
+
+
+def test_cli_help_and_version_exit_cleanly_without_blocking(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with patch.object(server.mcp, "run") as mock_run:
+        with pytest.raises(SystemExit) as help_exc:
+            server.main(["--help"])
+        assert help_exc.value.code == 0
+        help_out = capsys.readouterr().out
+        assert "packettrace-mcp" in help_out
+
+        with pytest.raises(SystemExit) as ver_exc:
+            server.main(["--version"])
+        assert ver_exc.value.code == 0
+        ver_out = capsys.readouterr().out
+        assert "packettrace-mcp" in ver_out
+
+        mock_run.assert_not_called()

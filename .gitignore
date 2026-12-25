@@ -16,13 +16,4 @@ evidence/*.pcap
 evidence/*.pcapng
 !evidence/.gitkeep
 reports/
-AGENTS.md
-SPEC.md
-PROMPTS.md
-GEMINI.md
-CLAUDE.md
-.agents/
-.codex/
-.claude/
-skills/
-.github/copilot-instructions.md
+

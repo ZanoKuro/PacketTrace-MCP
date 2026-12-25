@@ -72,7 +72,7 @@ def mcp_sandbox_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 async def test_mcp_list_tools_resources_and_prompts(mcp_sandbox_env: Path) -> None:
     _ = mcp_sandbox_env
     async with create_connected_server_and_client_session(mcp) as session:
-        # 1. Exactly 8 tools matching SPEC.md
+        # 1. Exactly 8 tools matching MCP tools
         tools_res = await session.list_tools()
         tool_names = {tool.name for tool in tools_res.tools}
         assert len(tools_res.tools) == 8
