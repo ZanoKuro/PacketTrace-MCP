@@ -10,7 +10,11 @@ from packettrace_mcp.engines.ioc_extractor import IOC_TSHARK_FIELDS, extract_ioc
 from packettrace_mcp.engines.tshark_runner import TsharkRunner
 from packettrace_mcp.models import FollowStreamData, error_response, ok_response
 from packettrace_mcp.security.audit import ForensicAuditLogger, compute_sha256
-from packettrace_mcp.security.guards import SecurityGuardError, resolve_evidence_path
+from packettrace_mcp.security.guards import (
+    SecurityGuardError,
+    resolve_evidence_path,
+    validate_sandbox_separation,
+)
 from packettrace_mcp.security.redactor import redact_payload, redact_text
 
 StreamProtocol = Literal["tcp", "udp", "http", "smtp"]
@@ -69,7 +73,10 @@ def follow_stream(
     """Reassemble a TCP, UDP, HTTP, or SMTP stream by stream index with size cap & redaction."""
     start = time.perf_counter()
     cfg = settings or get_settings()
-    audit = ForensicAuditLogger(cfg.resolved_audit_log())
+    audit = ForensicAuditLogger(
+        cfg.resolved_audit_log(),
+        forbidden_dirs=(cfg.resolved_evidence_dir(),),
+    )
     should_redact = cfg.redact_default if redact_sensitive is None else redact_sensitive
 
     evidence_file: str | None = None
@@ -83,6 +90,11 @@ def follow_stream(
     }
 
     try:
+        validate_sandbox_separation(
+            cfg.resolved_evidence_dir(),
+            cfg.resolved_quarantine_dir(),
+            cfg.resolved_audit_log(),
+        )
         if protocol not in _TSHARK_FOLLOW_PROTO_MAP:
             raise SecurityGuardError(
                 "INVALID_FILTER",
@@ -116,17 +128,19 @@ def follow_stream(
                 f"No {protocol} stream data found for stream_id={stream_id}.",
             )
 
-        raw_bytes = content.encode("utf-8")
-        clipped = len(raw_bytes) > max_bytes
-        if clipped:
-            content = raw_bytes[:max_bytes].decode("utf-8", errors="replace")
-
+        # Redact BEFORE slicing to max_bytes so secrets straddling the byte cap boundary
+        # cannot leak partial cleartext tokens or evade multi-line auth redaction.
         if should_redact:
             content, _ = redact_text(content, redact_private_ips=cfg.redact_private_ips)
             if client_ep is not None and cfg.redact_private_ips:
                 client_ep, _ = redact_text(client_ep, redact_private_ips=True)
             if server_ep is not None and cfg.redact_private_ips:
                 server_ep, _ = redact_text(server_ep, redact_private_ips=True)
+
+        raw_bytes = content.encode("utf-8")
+        clipped = len(raw_bytes) > max_bytes
+        if clipped:
+            content = raw_bytes[:max_bytes].decode("utf-8", errors="ignore")
 
         data = FollowStreamData(
             protocol=protocol,
@@ -193,7 +207,10 @@ def extract_iocs(
     """Deterministically extract and deduplicate network IoCs with citing frame numbers."""
     start = time.perf_counter()
     cfg = settings or get_settings()
-    audit = ForensicAuditLogger(cfg.resolved_audit_log())
+    audit = ForensicAuditLogger(
+        cfg.resolved_audit_log(),
+        forbidden_dirs=(cfg.resolved_evidence_dir(),),
+    )
     should_redact = cfg.redact_default if redact_sensitive is None else redact_sensitive
 
     evidence_file: str | None = None
@@ -206,6 +223,11 @@ def extract_iocs(
     }
 
     try:
+        validate_sandbox_separation(
+            cfg.resolved_evidence_dir(),
+            cfg.resolved_quarantine_dir(),
+            cfg.resolved_audit_log(),
+        )
         if max_items_per_category < 1 or max_items_per_category > 500:
             raise SecurityGuardError(
                 "INVALID_FILTER",
@@ -236,6 +258,7 @@ def extract_iocs(
             result.stdout,
             include_private_ips=include_private_ips,
             max_items_per_category=max_items_per_category,
+            drop_incomplete_last_line=result.truncated,
         )
         data = ioc_model.model_dump()
 

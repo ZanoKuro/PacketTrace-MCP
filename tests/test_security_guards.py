@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import io
 import subprocess
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -230,19 +232,56 @@ def test_redact_payload_recurses_nested_structures() -> None:
 # ---------------------------------------------------------------------------
 
 
+class _FakePopen:
+    """Minimal Popen double for testing TsharkRunner streaming and error paths."""
+
+    def __init__(
+        self,
+        *,
+        returncode: int = 0,
+        stdout: bytes = b"",
+        stderr: bytes = b"",
+        hang: bool = False,
+    ) -> None:
+        self.returncode: int | None = None if hang else returncode
+        self._final_rc = returncode
+        self.stdout = io.BytesIO(stdout)
+        self.stderr = io.BytesIO(stderr)
+        self._hang = hang
+        self.terminated = False
+        self.killed = False
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+    def wait(self, timeout: float | None = None) -> int:
+        if self._hang and not (self.terminated or self.killed):
+            raise subprocess.TimeoutExpired(cmd=["tshark"], timeout=timeout or 0)
+        if self.returncode is None:
+            self.returncode = self._final_rc
+        return self.returncode
+
+    def terminate(self) -> None:
+        self.terminated = True
+        self.returncode = -15
+
+    def kill(self) -> None:
+        self.killed = True
+        self.returncode = -9
+
+
 def test_tshark_runner_handles_nonzero_exit_without_leaking_host_paths(tmp_path: Path) -> None:
     evidence_dir = tmp_path / "secret_host_evidence"
     evidence_dir.mkdir()
     settings = Settings(evidence_dir=evidence_dir, quarantine_dir=tmp_path / "q")
     runner = TsharkRunner(settings)
 
-    fake_completed = subprocess.CompletedProcess(
-        args=["tshark", "-r", str(evidence_dir / "bad.pcap")],
+    fake_proc = _FakePopen(
         returncode=2,
         stdout=b"",
         stderr=f"tshark: File {evidence_dir / 'bad.pcap'} is corrupted".encode(),
     )
-    with patch("subprocess.run", return_value=fake_completed):
+    with patch("subprocess.Popen", return_value=fake_proc):
         with pytest.raises(SecurityGuardError) as exc:
             runner.run_tshark(["-r", str(evidence_dir / "bad.pcap")])
 
@@ -253,22 +292,24 @@ def test_tshark_runner_handles_nonzero_exit_without_leaking_host_paths(tmp_path:
 
 
 def test_tshark_runner_handles_timeout_expired(tmp_path: Path) -> None:
-    settings = Settings(evidence_dir=tmp_path, timeout_sec=5)
+    settings = Settings(evidence_dir=tmp_path, timeout_sec=2)
     runner = TsharkRunner(settings)
 
-    with patch("subprocess.run", side_effect=subprocess.TimeoutExpired(cmd=["tshark"], timeout=5)):
+    fake_proc = _FakePopen(hang=True)
+    with patch("subprocess.Popen", return_value=fake_proc):
         with pytest.raises(SecurityGuardError) as exc:
             runner.run_tshark(["-r", str(tmp_path / "case.pcap")])
 
     assert exc.value.code == "TIMEOUT"
-    assert "5s" in exc.value.message
+    assert "2s" in exc.value.message
+    assert fake_proc.terminated is True
 
 
 def test_tshark_runner_handles_missing_binary(tmp_path: Path) -> None:
     settings = Settings(evidence_dir=tmp_path, tshark_path="/nonexistent/bin/tshark")
     runner = TsharkRunner(settings)
 
-    with patch("subprocess.run", side_effect=FileNotFoundError("not found")):
+    with patch("subprocess.Popen", side_effect=FileNotFoundError("not found")):
         with pytest.raises(SecurityGuardError) as exc:
             runner.run_tshark(["-r", str(tmp_path / "case.pcap")])
 
@@ -282,13 +323,13 @@ def test_tshark_runner_truncates_stdout_exceeding_max_output_bytes(tmp_path: Pat
     runner = TsharkRunner(settings)
 
     oversized = b"A" * (cap + 2048)
-    fake_completed = subprocess.CompletedProcess(
-        args=["tshark"],
-        returncode=0,
-        stdout=oversized,
-        stderr=b"",
-    )
-    with patch("subprocess.run", return_value=fake_completed):
+    fake_proc = _FakePopen(returncode=0, stdout=oversized, stderr=b"")
+
+    def _fake_popen(argv: list[str], **_kwargs: Any) -> _FakePopen:
+        assert "-n" in argv
+        return fake_proc
+
+    with patch("subprocess.Popen", side_effect=_fake_popen):
         result = runner.run_tshark(["-r", str(tmp_path / "big.pcap")])
 
     assert result.truncated is True

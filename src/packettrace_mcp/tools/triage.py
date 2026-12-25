@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import ipaddress
 import re
 import time
 from collections import defaultdict
@@ -26,6 +27,7 @@ from packettrace_mcp.security.guards import (
     SecurityGuardError,
     resolve_evidence_path,
     validate_display_filter,
+    validate_sandbox_separation,
     validate_tshark_fields,
 )
 from packettrace_mcp.security.redactor import redact_payload
@@ -42,17 +44,18 @@ DEFAULT_SEARCH_FIELDS: list[str] = [
 
 _INT_FIELDS = frozenset({"frame.number", "frame.len"})
 
-_PHS_LINE_RE = re.compile(r"^\s*(\S+)\s+frames:(\d+)\s+bytes:(\d+)\s*$")
+_PHS_LINE_RE = re.compile(r"^[ \t]*(\S+)[ \t]+frames:(\d+)[ \t]+bytes:(\d+)[ \t]*$")
+# Linear-time regexes (bounded horizontal whitespace, no overlapping quantifiers) to prevent ReDoS.
 _ENDPOINT_LINE_RE = re.compile(
-    r"^\s*(\d{1,3}(?:\.\d{1,3}){3}|[0-9a-fA-F:]+:[0-9a-fA-F:]*)\s+"
-    r"([\d,]+)\s+"
-    r"([\d,.]+)\s*(bytes?|kB|MB|GB|TB)?\b"
+    r"^[ \t]*(\S+)[ \t]+"
+    r"([\d,]+)[ \t]+"
+    r"([\d,.]+)(?:[ \t]{0,4}(bytes?|kB|MB|GB|TB))?(?=[ \t]|$)"
 )
 _CONV_LINE_RE = re.compile(
-    r"^\s*(\S+)\s+<->\s+(\S+)\s+"
-    r"[\d,]+\s+[\d,.]+\s*(?:bytes?|kB|MB|GB|TB)?\s+"
-    r"[\d,]+\s+[\d,.]+\s*(?:bytes?|kB|MB|GB|TB)?\s+"
-    r"([\d,]+)\s+[\d,.]+\s*(?:bytes?|kB|MB|GB|TB)?"
+    r"^[ \t]*(\S+)[ \t]+<->[ \t]+(\S+)[ \t]+"
+    r"[\d,]+[ \t]+[\d,.]+(?:[ \t]{0,4}(?:bytes?|kB|MB|GB|TB))?[ \t]+"
+    r"[\d,]+[ \t]+[\d,.]+(?:[ \t]{0,4}(?:bytes?|kB|MB|GB|TB))?[ \t]+"
+    r"([\d,]+)[ \t]+[\d,.]+(?:[ \t]{0,4}(?:bytes?|kB|MB|GB|TB))?(?=[ \t]|$)"
 )
 
 _UNIT_MULTIPLIERS: dict[str, int] = {
@@ -177,6 +180,10 @@ def parse_endpoints_ip(stdout: str, *, top_n: int) -> list[TopTalkerStat]:
         if not match:
             continue
         ip_addr, packets_str, bytes_num, bytes_unit = match.groups()
+        try:
+            ipaddress.ip_address(ip_addr)
+        except ValueError:
+            continue
         talkers.append(
             TopTalkerStat(
                 ip=ip_addr,
@@ -240,9 +247,17 @@ def parse_conversations_top_ports(stdout: str, *, top_n: int) -> list[TopPortSta
     return ranked[:top_n]
 
 
-def parse_tshark_tsv(stdout: str, requested_fields: list[str]) -> list[dict[str, Any]]:
+def parse_tshark_tsv(
+    stdout: str,
+    requested_fields: list[str],
+    *,
+    drop_incomplete_last_line: bool = False,
+) -> list[dict[str, Any]]:
     """Parse `tshark -T fields -E header=y -E separator=/t` output into packet dicts."""
-    lines = [line for line in stdout.splitlines() if line.strip()]
+    raw_lines = stdout.splitlines()
+    if drop_incomplete_last_line and raw_lines and not stdout.endswith(("\n", "\r")):
+        raw_lines = raw_lines[:-1]
+    lines = [line for line in raw_lines if line.strip()]
     if len(lines) <= 1:
         return []
 
@@ -271,7 +286,10 @@ def pcap_overview(
     """Run high-level PCAP triage via capinfos and tshark statistics."""
     start = time.perf_counter()
     cfg = settings or get_settings()
-    audit = ForensicAuditLogger(cfg.resolved_audit_log())
+    audit = ForensicAuditLogger(
+        cfg.resolved_audit_log(),
+        forbidden_dirs=(cfg.resolved_evidence_dir(),),
+    )
     should_redact = cfg.redact_default if redact_sensitive is None else redact_sensitive
 
     evidence_file: str | None = None
@@ -283,6 +301,11 @@ def pcap_overview(
     }
 
     try:
+        validate_sandbox_separation(
+            cfg.resolved_evidence_dir(),
+            cfg.resolved_quarantine_dir(),
+            cfg.resolved_audit_log(),
+        )
         if top_n < 1 or top_n > 50:
             raise SecurityGuardError("INVALID_FILTER", "top_n must be between 1 and 50.")
 
@@ -291,7 +314,9 @@ def pcap_overview(
         evidence_sha256 = compute_sha256(resolved)
 
         runner = TsharkRunner(cfg)
-        capinfos_res = runner.run_capinfos(["-Tm", "-c", "-u", "-a", "-e", "-S", str(resolved)])
+        capinfos_res = runner.run_capinfos(
+            ["-Tm", "-c", "-u", "-a", "-e", "-S", "--", str(resolved)]
+        )
         tshark_res = runner.run_tshark(
             [
                 "-r",
@@ -384,7 +409,10 @@ def search_packets(
     """Filter packets using a validated Wireshark display filter and return compact rows."""
     start = time.perf_counter()
     cfg = settings or get_settings()
-    audit = ForensicAuditLogger(cfg.resolved_audit_log())
+    audit = ForensicAuditLogger(
+        cfg.resolved_audit_log(),
+        forbidden_dirs=(cfg.resolved_evidence_dir(),),
+    )
     should_redact = cfg.redact_default if redact_sensitive is None else redact_sensitive
     requested_fields = list(DEFAULT_SEARCH_FIELDS) if fields is None else list(fields)
 
@@ -400,6 +428,11 @@ def search_packets(
     }
 
     try:
+        validate_sandbox_separation(
+            cfg.resolved_evidence_dir(),
+            cfg.resolved_quarantine_dir(),
+            cfg.resolved_audit_log(),
+        )
         if limit < 1 or limit > 200:
             raise SecurityGuardError("INVALID_FILTER", "limit must be between 1 and 200.")
         if offset < 0:
@@ -415,6 +448,10 @@ def search_packets(
         argv: list[str] = ["-r", str(resolved)]
         if validated_filter:
             argv.extend(["-Y", validated_filter])
+        else:
+            # Without a display filter, every packet matches: cap read count early to prevent
+            # unnecessary work on multi-GB captures.
+            argv.extend(["-c", str(offset + limit + 1)])
         argv.extend(["-T", "fields", "-E", "header=y", "-E", "separator=/t"])
         for field in validated_fields:
             argv.extend(["-e", field])
@@ -422,7 +459,11 @@ def search_packets(
         runner = TsharkRunner(cfg)
         result = runner.run_tshark(argv)
 
-        all_rows = parse_tshark_tsv(result.stdout, validated_fields)
+        all_rows = parse_tshark_tsv(
+            result.stdout,
+            validated_fields,
+            drop_incomplete_last_line=result.truncated,
+        )
         page_rows = all_rows[offset : offset + limit]
         truncated = result.truncated or (len(all_rows) > offset + limit)
 

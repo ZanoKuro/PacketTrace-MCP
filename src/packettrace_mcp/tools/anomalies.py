@@ -13,7 +13,11 @@ from packettrace_mcp.engines.anomaly_rules import (
 from packettrace_mcp.engines.tshark_runner import TsharkRunner
 from packettrace_mcp.models import error_response, ok_response
 from packettrace_mcp.security.audit import ForensicAuditLogger, compute_sha256
-from packettrace_mcp.security.guards import SecurityGuardError, resolve_evidence_path
+from packettrace_mcp.security.guards import (
+    SecurityGuardError,
+    resolve_evidence_path,
+    validate_sandbox_separation,
+)
 from packettrace_mcp.security.redactor import redact_payload
 
 
@@ -30,7 +34,10 @@ def detect_anomalies(
     """Run deterministic Python anomaly detectors over extracted tshark packet fields."""
     start = time.perf_counter()
     cfg = settings or get_settings()
-    audit = ForensicAuditLogger(cfg.resolved_audit_log())
+    audit = ForensicAuditLogger(
+        cfg.resolved_audit_log(),
+        forbidden_dirs=(cfg.resolved_evidence_dir(),),
+    )
     should_redact = cfg.redact_default if redact_sensitive is None else redact_sensitive
 
     evidence_file: str | None = None
@@ -45,6 +52,11 @@ def detect_anomalies(
     }
 
     try:
+        validate_sandbox_separation(
+            cfg.resolved_evidence_dir(),
+            cfg.resolved_quarantine_dir(),
+            cfg.resolved_audit_log(),
+        )
         if port_scan_threshold < 2 or port_scan_threshold > 65535:
             raise SecurityGuardError(
                 "INVALID_FILTER",
@@ -92,6 +104,7 @@ def detect_anomalies(
             dns_entropy_threshold=dns_entropy_threshold,
             dns_min_suspicious_queries=dns_min_suspicious_queries,
             http_error_spike_threshold=http_error_spike_threshold,
+            drop_incomplete_last_line=result.truncated,
         )
         data: dict[str, Any] = {"findings": [f.model_dump() for f in findings]}
 

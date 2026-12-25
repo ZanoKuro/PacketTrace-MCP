@@ -266,6 +266,7 @@ def run_anomaly_detectors_on_tsv(
     dns_entropy_threshold: float = 3.5,
     dns_min_suspicious_queries: int = 10,
     http_error_spike_threshold: int = 10,
+    drop_incomplete_last_line: bool = False,
 ) -> list[AnomalyFinding]:
     """Parse tshark anomaly fields TSV output and execute all 5 deterministic detectors."""
     syn_records: list[tuple[int, str, str, int]] = []
@@ -274,7 +275,10 @@ def run_anomaly_detectors_on_tsv(
     cred_records: list[tuple[int, str, str, str, str]] = []
     http_error_records: list[tuple[int, str, str, int]] = []
 
-    lines = [line for line in stdout.splitlines() if line.strip()]
+    raw_lines = stdout.splitlines()
+    if drop_incomplete_last_line and raw_lines and not stdout.endswith(("\n", "\r")):
+        raw_lines = raw_lines[:-1]
+    lines = [line for line in raw_lines if line.strip()]
     start_idx = 1 if lines and lines[0].lower().startswith("frame.number") else 0
 
     for line in lines[start_idx:]:

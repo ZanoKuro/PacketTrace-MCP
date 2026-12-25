@@ -136,6 +136,7 @@ def extract_iocs_from_tsv(
     *,
     include_private_ips: bool = False,
     max_items_per_category: int = 100,
+    drop_incomplete_last_line: bool = False,
 ) -> tuple[ExtractIocsData, bool]:
     """Parse tshark IOC fields TSV output into deduplicated, frame-cited IoC collections.
 
@@ -151,7 +152,10 @@ def extract_iocs_from_tsv(
     imf_entities: list[SmtpEntityIoc] = []
     smtp_envelope_entities: list[SmtpEntityIoc] = []
 
-    lines = [line for line in stdout.splitlines() if line.strip()]
+    raw_lines = stdout.splitlines()
+    if drop_incomplete_last_line and raw_lines and not stdout.endswith(("\n", "\r")):
+        raw_lines = raw_lines[:-1]
+    lines = [line for line in raw_lines if line.strip()]
     # Skip header line if present
     start_idx = 1 if lines and lines[0].lower().startswith("frame.number") else 0
 
