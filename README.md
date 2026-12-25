@@ -1,5 +1,12 @@
 # PacketTrace-MCP
 
+[![CI](https://github.com/ZanoKuro/PacketTrace-MCP/actions/workflows/ci.yml/badge.svg)](https://github.com/ZanoKuro/PacketTrace-MCP/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ZanoKuro/PacketTrace-MCP)](https://github.com/ZanoKuro/PacketTrace-MCP/releases)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
+![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
+![MCP](https://img.shields.io/badge/Protocol-MCP%20%28stdio%29-black.svg)
+![Typing: Mypy Strict](https://img.shields.io/badge/mypy-strict-blue.svg)
+
 **PacketTrace-MCP** is a security-hardened, forensic-grade **Model Context Protocol (MCP) Server** for deterministic `.pcap` / `.pcapng` network forensics and SOC/DFIR triage.
 
 Instead of letting an LLM hallucinate over raw packet dumps, PacketTrace-MCP enforces a **Tool-First & Forensic Integrity** design:
