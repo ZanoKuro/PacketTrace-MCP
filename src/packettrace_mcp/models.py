@@ -83,6 +83,60 @@ class SearchPacketsData(BaseModel):
     packets: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class FollowStreamData(BaseModel):
+    protocol: Literal["tcp", "udp", "http", "smtp"]
+    stream_id: int = Field(ge=0)
+    client_endpoint: str | None = None
+    server_endpoint: str | None = None
+    content: str
+    byte_length: int = Field(ge=0)
+
+
+class IocCountItem(BaseModel):
+    value: str
+    count: int = Field(ge=1)
+    sample_frames: list[int] = Field(default_factory=list)
+
+
+class DnsQueryIoc(BaseModel):
+    domain: str
+    qtype: str
+    count: int = Field(ge=1)
+    max_label_entropy: float = Field(ge=0.0)
+    sample_frames: list[int] = Field(default_factory=list)
+
+
+class HttpHostIoc(BaseModel):
+    host: str
+    count: int = Field(ge=1)
+    sample_frames: list[int] = Field(default_factory=list)
+
+
+class HttpUriIoc(BaseModel):
+    uri: str
+    method: str
+    count: int = Field(ge=1)
+    sample_frames: list[int] = Field(default_factory=list)
+
+
+class SmtpEntityIoc(BaseModel):
+    sender: str | None = None
+    recipient: str | None = None
+    subject: str | None = None
+    frame: int = Field(ge=1)
+
+
+class ExtractIocsData(BaseModel):
+    external_ips: list[IocCountItem] = Field(default_factory=list)
+    private_ips: list[IocCountItem] = Field(default_factory=list)
+    dns_queries: list[DnsQueryIoc] = Field(default_factory=list)
+    http_hosts: list[HttpHostIoc] = Field(default_factory=list)
+    http_uris: list[HttpUriIoc] = Field(default_factory=list)
+    user_agents: list[IocCountItem] = Field(default_factory=list)
+    tls_sni: list[IocCountItem] = Field(default_factory=list)
+    smtp_entities: list[SmtpEntityIoc] = Field(default_factory=list)
+
+
 class AnomalyFinding(BaseModel):
     rule_id: str
     severity: Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
@@ -98,6 +152,26 @@ class TimelineEvent(BaseModel):
     phase: str
     description: str
     severity: Literal["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"] = "INFO"
+
+
+class CarvedArtifactInfo(BaseModel):
+    filename: str
+    size_bytes: int = Field(ge=0)
+    sha256: str
+    magic_type: str
+    is_executable_header: bool
+
+
+class CarveObjectsData(BaseModel):
+    quarantine_subdir: str
+    artifacts: list[CarvedArtifactInfo] = Field(default_factory=list)
+
+
+class BuildTimelineData(BaseModel):
+    case_title: str
+    verified_event_count: int = Field(ge=0)
+    unverified_frames: list[int] = Field(default_factory=list)
+    markdown_report: str
 
 
 def ok_response(

@@ -13,6 +13,27 @@ from packettrace_mcp.config import get_settings
 from packettrace_mcp.models import EvidenceFileInfo, ok_response
 from packettrace_mcp.security.audit import ForensicAuditLogger, compute_sha256
 from packettrace_mcp.security.guards import SecurityGuardError, detect_pcap_format
+from packettrace_mcp.tools.anomalies import (
+    detect_anomalies as _detect_anomalies,
+)
+from packettrace_mcp.tools.artifacts import (
+    CarveProtocol,
+)
+from packettrace_mcp.tools.artifacts import (
+    build_timeline as _build_timeline,
+)
+from packettrace_mcp.tools.artifacts import (
+    carve_objects as _carve_objects,
+)
+from packettrace_mcp.tools.investigation import (
+    StreamProtocol,
+)
+from packettrace_mcp.tools.investigation import (
+    extract_iocs as _extract_iocs,
+)
+from packettrace_mcp.tools.investigation import (
+    follow_stream as _follow_stream,
+)
 from packettrace_mcp.tools.triage import (
     DEFAULT_SEARCH_FIELDS,
 )
@@ -106,6 +127,88 @@ def search_packets(
         limit=limit,
         offset=offset,
         redact_sensitive=redact_sensitive,
+    )
+
+
+@mcp.tool()
+def follow_stream(
+    filename: str,
+    protocol: StreamProtocol = "tcp",
+    stream_id: int = 0,
+    max_bytes: int = 16384,
+    redact_sensitive: bool | None = None,
+) -> dict[str, Any]:
+    """Reassemble an application/transport stream (tcp, udp, http, smtp) by stream index."""
+    return _follow_stream(
+        filename=filename,
+        protocol=protocol,
+        stream_id=stream_id,
+        max_bytes=max_bytes,
+        redact_sensitive=redact_sensitive,
+    )
+
+
+@mcp.tool()
+def extract_iocs(
+    filename: str,
+    include_private_ips: bool = False,
+    max_items_per_category: int = 100,
+    redact_sensitive: bool | None = None,
+) -> dict[str, Any]:
+    """Deterministically extract and deduplicate network IoCs with citing frame numbers."""
+    return _extract_iocs(
+        filename=filename,
+        include_private_ips=include_private_ips,
+        max_items_per_category=max_items_per_category,
+        redact_sensitive=redact_sensitive,
+    )
+
+
+@mcp.tool()
+def detect_anomalies(
+    filename: str,
+    port_scan_threshold: int = 15,
+    dns_entropy_threshold: float = 3.5,
+    dns_min_suspicious_queries: int = 10,
+    http_error_spike_threshold: int = 10,
+    redact_sensitive: bool | None = None,
+) -> dict[str, Any]:
+    """Run deterministic Python anomaly detection heuristics over extracted tshark fields."""
+    return _detect_anomalies(
+        filename=filename,
+        port_scan_threshold=port_scan_threshold,
+        dns_entropy_threshold=dns_entropy_threshold,
+        dns_min_suspicious_queries=dns_min_suspicious_queries,
+        http_error_spike_threshold=http_error_spike_threshold,
+        redact_sensitive=redact_sensitive,
+    )
+
+
+@mcp.tool()
+def carve_objects(
+    filename: str,
+    protocol: CarveProtocol = "http",
+    max_files: int = 20,
+) -> dict[str, Any]:
+    """Export embedded files from HTTP, SMTP (imf), or SMB into isolated quarantine."""
+    return _carve_objects(
+        filename=filename,
+        protocol=protocol,
+        max_files=max_files,
+    )
+
+
+@mcp.tool()
+def build_timeline(
+    filename: str,
+    case_title: str,
+    events: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Verify event frame numbers against the PCAP and render a Markdown incident timeline."""
+    return _build_timeline(
+        filename=filename,
+        case_title=case_title,
+        events=events,
     )
 
 
